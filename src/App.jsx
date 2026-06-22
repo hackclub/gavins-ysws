@@ -2843,8 +2843,8 @@ import {
     const ABOVE_GROUND = new Set(['home','shop','faq','tutorial','guidelines']);
     const ALT_LEVEL    = { below: 0, above: 1, space: 2 };
     const altOf        = p => p === 'admin' ? 'space' : ABOVE_GROUND.has(p) ? 'above' : 'below';
-    // Home, FAQ, Admin, Arcade, and Guidelines each have their own unique terrain; all others share their altitude's terrain
-    const terrainOf = p => p === 'home' ? 'home' : p === 'guidelines' ? 'home' : p === 'faq' ? 'faq' : p === 'admin' ? 'admin' : p === 'arcade' ? 'arcade' : altOf(p);
+    // Home, FAQ, Admin, Arcade, Shop, and Guidelines each have their own unique terrain; all others share their altitude's terrain
+    const terrainOf = p => p === 'home' ? 'home' : p === 'guidelines' ? 'home' : p === 'shop' ? 'shop' : p === 'faq' ? 'faq' : p === 'admin' ? 'admin' : p === 'arcade' ? 'arcade' : altOf(p);
 
     // Sky layers (fixed, never slide — one per altitude, fade between them)
     const SKY_ABOVE = { file: 'bg2-layer-0.png', op: 0.50 };
@@ -2865,6 +2865,11 @@ import {
     // Admin page — space pixel art (4 frames: asteroids drifting, moon cycling)
     const ADMIN_FRAMES = [
       'admin-bg-0.png','admin-bg-1.png','admin-bg-2.png','admin-bg-3.png',
+    ];
+
+    // Shop page — sky/clouds scene (1 frame)
+    const SHOP_FRAMES = [
+      'shop-bg-0.png',
     ];
 
     // Arcade page — cracked underground floor (7 frames)
@@ -2905,6 +2910,10 @@ import {
       // ── Admin page — space pixel art with drifting asteroids ─────────────
       admin: [
         { frames: ADMIN_FRAMES, speed: 600, op: 1.0, contain: true },
+      ],
+      // ── Shop page — sky/clouds scene ─────────────────────────────────────
+      shop: [
+        { frames: SHOP_FRAMES, speed: 1000, op: 1.0, cover: true },
       ],
       // ── Arcade page — cracked underground floor ───────────────────────────
       arcade: [
@@ -4356,14 +4365,24 @@ import {
       const [userPlaysInput,  setUserPlaysInput]   = useState('');
       const [savingUserPlays, setSavingUserPlays]  = useState(false);
       const [userPlaysMsg,    setUserPlaysMsg]      = useState(null);
+      const [allUserEmails,   setAllUserEmails]    = useState([]);
 
       const f = fields || {};
+
+      // Load all users who have saved project data (even if they haven't submitted yet)
+      useEffect(() => {
+        adminAllUsers(token).then(d => setAllUserEmails((d.users || []).map(u => u.email))).catch(() => {});
+      }, [token]);
 
       const userMap = {};
       for (const r of records) {
         const email = r.fields?.[f.email || 'Email'] || '(no email)';
         if (!userMap[email]) userMap[email] = [];
         userMap[email].push(r);
+      }
+      // Also include users who have project data but zero submissions
+      for (const email of allUserEmails) {
+        if (!userMap[email]) userMap[email] = [];
       }
       const userList = Object.entries(userMap)
         .filter(([email]) => !search.trim() || email.toLowerCase().includes(search.trim().toLowerCase()))
@@ -4528,20 +4547,66 @@ import {
             {!loading && userProjects?.length === 0 && (
               <p style={{ fontFamily: "'IBM Plex Mono'", fontSize: '12px', color: MUTED, fontStyle: 'italic' }}>No project data found.</p>
             )}
-            {!loading && userProjects && userProjects.length > 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {userProjects.map((p, i) => (
-                  <div key={p.id || i} style={{ background: CARD, border: `1px solid ${PURPLE}44`, borderRadius: 0, padding: '14px 18px' }}>
-                    <div style={{ fontFamily: "'Press Start 2P'", fontSize: '9px', color: PURPLE, marginBottom: '6px', lineHeight: 1.6 }}>{p.name || '(unnamed)'}</div>
-                    <div style={{ fontFamily: "'IBM Plex Mono'", fontSize: '12px', color: MUTED, lineHeight: 1.8 }}>
-                      {p.hours != null ? `${p.hours}h` : 'no hours'} · {p.journalEntries?.length ?? 0} log entries
-                      {p.submissionStatus ? ` · ${p.submissionStatus}` : ''}
-                      {p.hackatimeProject ? ` · ${p.hackatimeProject}` : ''}
-                    </div>
+            {!loading && userProjects && userProjects.length > 0 && (() => {
+              const isSubmitted = p => p.submissionStatus === 'under-review' || p.submissionStatus === 'accepted' || p.submissionStatus === 'rejected';
+              const inProgress = userProjects.filter(p => !isSubmitted(p));
+              const submitted  = userProjects.filter(p => isSubmitted(p));
+              const ProjectCard = ({ p, i, accent, borderColor }) => (
+                <div key={p.id || i} style={{ background: CARD, border: `1px solid ${borderColor}`, borderRadius: 0, padding: '14px 18px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
+                    <div style={{ fontFamily: "'Press Start 2P'", fontSize: '9px', color: accent, lineHeight: 1.6 }}>{p.name || '(unnamed)'}</div>
+                    {!isSubmitted(p) && (
+                      <span style={{ fontFamily: "'IBM Plex Mono'", fontSize: '9px', fontWeight: 700, color: BG, background: AMBER, padding: '2px 8px', whiteSpace: 'nowrap' }}>IN PROGRESS</span>
+                    )}
+                    {p.submissionStatus && (
+                      <span style={{ fontFamily: "'IBM Plex Mono'", fontSize: '9px', fontWeight: 700, color: BG, background: reviewStatusColor(p.submissionStatus), padding: '2px 8px', whiteSpace: 'nowrap' }}>
+                        {p.submissionStatus.replace(/-/g, ' ').toUpperCase()}
+                      </span>
+                    )}
                   </div>
-                ))}
-              </div>
-            )}
+                  <div style={{ fontFamily: "'IBM Plex Mono'", fontSize: '11px', color: MUTED, lineHeight: 1.9, display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                    {p.description && <div style={{ color: CREAM, fontSize: '12px' }}>{p.description}</div>}
+                    <div>
+                      {p.hours != null ? `${p.hours}h recorded` : 'no hours recorded'}
+                      {' · '}{p.journalEntries?.length ?? 0} log {p.journalEntries?.length === 1 ? 'entry' : 'entries'}
+                    </div>
+                    {p.hackatimeProject && <div>Hackatime: <span style={{ color: PURPLE }}>{p.hackatimeProject}</span></div>}
+                    {p.playableUrl && <div>URL: <span style={{ color: PURPLE }}>{p.playableUrl}</span></div>}
+                    {Array.isArray(p.tags) && p.tags.length > 0 && (
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
+                        {p.tags.map((t, ti) => (
+                          <span key={ti} style={{ fontFamily: "'IBM Plex Mono'", fontSize: '10px', color: AMBER, border: `1px solid ${AMBER}44`, padding: '1px 7px' }}>{t}</span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                  {inProgress.length > 0 && (
+                    <div>
+                      <div style={{ fontFamily: "'IBM Plex Mono'", fontSize: '10px', color: AMBER, marginBottom: '8px', letterSpacing: '0.05em' }}>
+                        ▶ IN PROGRESS ({inProgress.length})
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        {inProgress.map((p, i) => <ProjectCard key={p.id || i} p={p} i={i} accent={AMBER} borderColor={`${AMBER}66`} />)}
+                      </div>
+                    </div>
+                  )}
+                  {submitted.length > 0 && (
+                    <div>
+                      <div style={{ fontFamily: "'IBM Plex Mono'", fontSize: '10px', color: MUTED, marginBottom: '8px', letterSpacing: '0.05em' }}>
+                        ▶ SUBMITTED ({submitted.length})
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        {submitted.map((p, i) => <ProjectCard key={p.id || i} p={p} i={i} accent={PURPLE} borderColor={`${PURPLE}44`} />)}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         );
       }
@@ -4573,20 +4638,24 @@ import {
                 recs[0]?.fields?.[f.firstName || 'First Name'],
                 recs[0]?.fields?.[f.lastName  || 'Last Name'],
               ].filter(Boolean).join(' ');
+              const noSubmissions = recs.length === 0;
               return (
                 <div key={email} style={{
-                  background: CARD, border: `1px solid ${PURPLE}`, borderRadius: 0,
+                  background: CARD, border: `1px solid ${noSubmissions ? AMBER + '66' : PURPLE}`, borderRadius: 0,
                   padding: '14px 18px', display: 'flex', justifyContent: 'space-between',
                   alignItems: 'center', gap: '12px', flexWrap: 'wrap',
                 }}>
                   <div>
                     {name && <div style={{ fontFamily: "'Press Start 2P'", fontSize: '10px', color: AMBER, marginBottom: '4px', lineHeight: 1.6 }}>{name}</div>}
                     <div style={{ fontFamily: "'IBM Plex Mono'", fontSize: '12px', color: PURPLE }}>{email}</div>
-                    <div style={{ fontFamily: "'IBM Plex Mono'", fontSize: '11px', color: MUTED, marginTop: '3px' }}>
+                    <div style={{ fontFamily: "'IBM Plex Mono'", fontSize: '11px', color: MUTED, marginTop: '3px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                       {recs.length} submission{recs.length !== 1 ? 's' : ''}
+                      {noSubmissions && (
+                        <span style={{ fontFamily: "'IBM Plex Mono'", fontSize: '9px', fontWeight: 700, color: BG, background: AMBER, padding: '1px 6px' }}>IN PROGRESS</span>
+                      )}
                     </div>
                   </div>
-                  <ArcadeBtn bg={PURPLE} dark={PURPLED} style={{ fontSize: '10px' }} onClick={() => selectUser(email)}>
+                  <ArcadeBtn bg={noSubmissions ? AMBER : PURPLE} dark={noSubmissions ? AMBERD : PURPLED} style={{ fontSize: '10px' }} onClick={() => selectUser(email)}>
                     View Projects
                   </ArcadeBtn>
                 </div>
