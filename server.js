@@ -371,7 +371,10 @@ async function findShopItemRecordByItemId(itemId) {
   const r = await fetch(url, { headers: airtableHeaders() });
   const data = await r.json().catch(() => null);
   if (!r.ok) {
-    if (isAirtableShopUnavailable(data, r.status)) return { unavailable: true, record: null };
+    if (isAirtableShopUnavailable(data, r.status)) {
+      console.warn('[Shop] Airtable Shop Items table unavailable:', data?.error?.type, data?.error?.message, '— falling back to local file');
+      return { unavailable: true, record: null, airtableError: data?.error?.message || data?.error?.type };
+    }
     throw new Error(data?.error?.message || 'Airtable error');
   }
   return { unavailable: false, record: data.records?.[0] || null };
@@ -468,10 +471,12 @@ async function upsertShopItem(item) {
   const payload = normalizeShopItem(item);
   if (!payload.id) payload.id = newShopItemId(payload.title);
 
-  if (!AIRTABLE_PAT) return saveShopItemLocal(payload);
+  if (!AIRTABLE_PAT) throw new Error('Airtable is not configured (AIRTABLE_PAT missing). Shop items cannot be saved.');
 
-  const { unavailable, record: existing } = await findShopItemRecordByItemId(payload.id);
-  if (unavailable) return saveShopItemLocal(payload);
+  const { unavailable, record: existing, airtableError } = await findShopItemRecordByItemId(payload.id);
+  if (unavailable) {
+    throw new Error(`Airtable "Shop Items" table not found or inaccessible (${airtableError || 'NOT_FOUND'}). Create the table in your Airtable base with fields: Item ID, Title, Description, Coins, Min Players, Image, Shop Link, Active.`);
+  }
 
   if (existing) {
     const r = await fetch(shopItemsTableUrl(existing.id), {
@@ -1575,7 +1580,8 @@ app.post('/api/admin/all-users', async (req, res) => {
     do {
       const url = new URL(userTableUrl());
       url.searchParams.set('pageSize', '100');
-      url.searchParams.set('fields[]', 'Email');
+      url.searchParams.append('fields[]', 'Email');
+      url.searchParams.append('fields[]', 'Projects Data');
       if (offset) url.searchParams.set('offset', offset);
       const r = await fetch(url, { headers: airtableHeaders() });
       const data = await r.json().catch(() => null);
@@ -1584,6 +1590,10 @@ app.post('/api/admin/all-users', async (req, res) => {
       offset = data.offset;
     } while (offset);
     const users = records
+      .filter(r => {
+        try { const p = JSON.parse(r.fields?.['Projects Data'] || '[]'); return Array.isArray(p) && p.length > 0; }
+        catch { return false; }
+      })
       .map(r => ({ email: r.fields?.['Email'] || '' }))
       .filter(u => u.email);
     return res.json({ success: true, users });
@@ -2001,7 +2011,7 @@ app.post('/api/admin/shop/items/save', async (req, res) => {
     };
 
     const result = await upsertShopItem(payload);
-    return res.json({ success: true, item: result.item, items: result.items });
+    return res.json({ success: true, item: result.item, items: result.items, localFallback: result.localFallback, airtableError: result.airtableError });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }

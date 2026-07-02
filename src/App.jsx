@@ -781,7 +781,7 @@ import {
     }
 
     /* ─── Project Detail ──────────────────────────────────────────────────── */
-    function ProjectDetail({ project, onBack, onSetHours, onAddEntry, onSetDescription, onDelete, userToken }) {
+    function ProjectDetail({ project, onBack, onSetHours, onAddEntry, onSetDescription, onDelete, userToken, onSubmitToJam }) {
       const [entryText,  setEntryText]  = useState('');
       const [syncing,    setSyncing]    = useState(false);
       const [syncMsg,    setSyncMsg]    = useState(null);
@@ -916,7 +916,16 @@ import {
                 <span style={{ fontFamily: "'IBM Plex Mono'", fontSize: '13px', color: CREAM, lineHeight: 1.6 }}>
                   {project.submissionStatus === 'under-review' && 'Submitted to the jam — an organizer is reviewing your project.'}
                   {project.submissionStatus === 'accepted' && 'Your project was accepted into the jam!'}
-                  {project.submissionStatus === 'rejected' && 'This submission needs edits. Review the feedback below, update your project, and submit again.'}
+                  {project.submissionStatus === 'rejected' && (
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                      <span>This submission needs edits. Review the feedback below, update your project, then resubmit.</span>
+                      {onSubmitToJam && (
+                        <ArcadeBtn bg={CORAL} style={{ fontSize: '10px', whiteSpace: 'nowrap' }} onClick={() => onSubmitToJam(project.id)}>
+                          Resubmit →
+                        </ArcadeBtn>
+                      )}
+                    </span>
+                  )}
                 </span>
               </div>
             )}
@@ -1138,6 +1147,7 @@ import {
             onSetDescription={onSetDescription}
             onDelete={onDelete}
             userToken={userToken}
+            onSubmitToJam={onSubmitToJam}
           />
         );
       }
@@ -2844,10 +2854,11 @@ import {
     const ALT_LEVEL    = { below: 0, above: 1, space: 2 };
     const altOf        = p => p === 'admin' ? 'space' : ABOVE_GROUND.has(p) ? 'above' : 'below';
     // Home, FAQ, Admin, Arcade, Shop, and Guidelines each have their own unique terrain; all others share their altitude's terrain
-    const terrainOf = p => p === 'home' ? 'home' : p === 'guidelines' ? 'home' : p === 'shop' ? 'shop' : p === 'faq' ? 'faq' : p === 'admin' ? 'admin' : p === 'arcade' ? 'arcade' : altOf(p);
+    const terrainOf = p => p === 'home' ? 'home' : p === 'guidelines' ? 'home' : p === 'faq' ? 'faq' : p === 'admin' ? 'admin' : p === 'arcade' ? 'arcade' : altOf(p);
 
     // Sky layers (fixed, never slide — one per altitude, fade between them)
     const SKY_ABOVE = { file: 'bg2-layer-0.png', op: 0.50 };
+    const SKY_SHOP  = { file: 'shop-bg-0.png',   op: 1.0  };
     // Cave sky — just the dark void, the animated terrain covers the full scene
     const SKY_BELOW = { file: 'bg-layer-0.png',  op: 0.18 };
 
@@ -2865,11 +2876,6 @@ import {
     // Admin page — space pixel art (4 frames: asteroids drifting, moon cycling)
     const ADMIN_FRAMES = [
       'admin-bg-0.png','admin-bg-1.png','admin-bg-2.png','admin-bg-3.png',
-    ];
-
-    // Shop page — sky/clouds scene (1 frame)
-    const SHOP_FRAMES = [
-      'shop-bg-0.png',
     ];
 
     // Arcade page — cracked underground floor (7 frames)
@@ -2910,10 +2916,6 @@ import {
       // ── Admin page — space pixel art with drifting asteroids ─────────────
       admin: [
         { frames: ADMIN_FRAMES, speed: 600, op: 1.0, contain: true },
-      ],
-      // ── Shop page — sky/clouds scene ─────────────────────────────────────
-      shop: [
-        { frames: SHOP_FRAMES, speed: 1000, op: 1.0, cover: true },
       ],
       // ── Arcade page — cracked underground floor ───────────────────────────
       arcade: [
@@ -3044,6 +3046,11 @@ import {
           <img src={SKY_ABOVE.file} alt="" style={{
             ...LAYER_STYLE, height: '100%', objectFit: 'cover', objectPosition: 'bottom',
             opacity: skyState === 'above' ? SKY_ABOVE.op : 0,
+            transition: `opacity ${DURATION} ${EASE}`,
+          }} />
+          <img src={SKY_SHOP.file} alt="" style={{
+            ...LAYER_STYLE, height: '100%', objectFit: 'cover', objectPosition: 'center',
+            opacity: page === 'shop' ? SKY_SHOP.op : 0,
             transition: `opacity ${DURATION} ${EASE}`,
           }} />
           <img src={SKY_BELOW.file} alt="" style={{
@@ -3281,8 +3288,8 @@ import {
     }
 
     /* ─── Submit Project Page ─────────────────────────────────────────────── */
-    function SubmitProjectPage({ user, projects, userRecordId, onRequireSignIn, onDone, onSubmitted }) {
-      const [selectedId,   setSelectedId]   = useState('');
+    function SubmitProjectPage({ user, projects, userRecordId, onRequireSignIn, onDone, onSubmitted, initialProjectId }) {
+      const [selectedId,   setSelectedId]   = useState(initialProjectId ? String(initialProjectId) : '');
       const [firstName,    setFirstName]    = useState('');
       const [lastName,     setLastName]     = useState('');
       const [githubUser,   setGithubUser]   = useState('');
@@ -3418,6 +3425,15 @@ import {
             journalEntries:   selectedProject.journalEntries || [],
             tags:             tags,
           });
+          // Save updated state immediately so the new airtableRecordId persists on reload.
+          // Without this, a resubmitted project loses its recordId link and can't be matched
+          // to its review status on the next page load.
+          const updatedProjects = projects.map(p =>
+            p.id === selectedProject.id
+              ? { ...p, submissionStatus: 'under-review', airtableRecordId: result.record?.id || p.airtableRecordId }
+              : p
+          );
+          await saveUserProjects(user.email, updatedProjects, userRecordId, user.token).catch(() => {});
           onSubmitted?.(selectedProject.id, result.record?.id, embedUrl, selectedTier, tags);
           setStatus('done');
         } catch (err) {
@@ -4072,7 +4088,11 @@ import {
         try {
           const data = await adminShopItemSave(token, form);
           setItems(data.items || []);
-          cancelEdit();
+          if (data.localFallback) {
+            setError(`⚠ Saved locally only (will be lost on redeploy). Airtable error: ${data.airtableError || 'Shop Items table not found — create it in Airtable with the required fields.'}`);
+          } else {
+            cancelEdit();
+          }
         } catch (err) {
           setError(err.message || 'Save failed');
         } finally { setSaving(false); }
@@ -4366,6 +4386,7 @@ import {
       const [savingUserPlays, setSavingUserPlays]  = useState(false);
       const [userPlaysMsg,    setUserPlaysMsg]      = useState(null);
       const [allUserEmails,   setAllUserEmails]    = useState([]);
+      const [inProgressOnly, setInProgressOnly]  = useState(false);
 
       const f = fields || {};
 
@@ -4384,9 +4405,19 @@ import {
       for (const email of allUserEmails) {
         if (!userMap[email]) userMap[email] = [];
       }
+      const inProgressCount = Object.values(userMap).filter(recs => recs.length === 0).length;
       const userList = Object.entries(userMap)
-        .filter(([email]) => !search.trim() || email.toLowerCase().includes(search.trim().toLowerCase()))
-        .sort((a, b) => a[0].localeCompare(b[0]));
+        .filter(([email, recs]) => {
+          if (search.trim() && !email.toLowerCase().includes(search.trim().toLowerCase())) return false;
+          if (inProgressOnly && recs.length > 0) return false;
+          return true;
+        })
+        .sort(([emailA, recsA], [emailB, recsB]) => {
+          const aInProgress = recsA.length === 0;
+          const bInProgress = recsB.length === 0;
+          if (aInProgress !== bInProgress) return aInProgress ? -1 : 1;
+          return emailA.localeCompare(emailB);
+        });
 
       const selectUser = async (email) => {
         setSelectedEmail(email);
@@ -4613,22 +4644,33 @@ import {
 
       return (
         <div>
-          <div style={{ marginBottom: '20px' }}>
+          <div style={{ marginBottom: '20px', display: 'flex', gap: '10px', alignItems: 'center' }}>
             <input
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder="Search by email…"
               style={{
-                width: '100%', boxSizing: 'border-box',
+                flex: 1, boxSizing: 'border-box',
                 background: '#0f0820', border: `1px solid ${MUTED}`, color: CREAM,
                 fontFamily: "'IBM Plex Mono'", fontSize: '13px', padding: '10px 14px',
               }}
             />
+            <button
+              onClick={() => setInProgressOnly(v => !v)}
+              style={{
+                fontFamily: "'IBM Plex Mono'", fontSize: '11px', whiteSpace: 'nowrap',
+                background: inProgressOnly ? AMBER : 'transparent',
+                color: inProgressOnly ? BG : AMBER,
+                border: `1px solid ${AMBER}`, padding: '10px 14px', cursor: 'pointer',
+              }}
+            >
+              {inProgressOnly ? '✕ In Progress Only' : `In Progress Only (${inProgressCount})`}
+            </button>
           </div>
 
           {userList.length === 0 && (
             <p style={{ fontFamily: "'IBM Plex Mono'", fontSize: '13px', color: MUTED, fontStyle: 'italic' }}>
-              {search ? 'No users match.' : 'No users yet.'}
+              {inProgressOnly ? 'No in-progress users.' : search ? 'No users match.' : 'No users yet.'}
             </p>
           )}
 
@@ -5076,6 +5118,7 @@ import {
         } catch { return []; }
       });
       const [page,           setPage]           = useState('home');
+      const [submitProjectId, setSubmitProjectId] = useState(null);
       const [currentProject, setCurrentProject] = useState(null);
       const [showSignIn,     setShowSignIn]     = useState(false);
       const [authError,      setAuthError]      = useState(null);
@@ -5279,7 +5322,7 @@ import {
               onDelete={handleDeleteProject}
               currentProject={currentProject}
               onOpenCreateModal={() => setPage('create-project')}
-              onSubmitToJam={() => setPage('submit')}
+              onSubmitToJam={(projectId) => { setSubmitProjectId(projectId || null); setPage('submit'); }}
               userToken={user?.token}
               user={user}
             />
@@ -5299,6 +5342,7 @@ import {
               onRequireSignIn={() => { setAuthError(null); setShowSignIn(true); }}
               onDone={() => setPage('projects')}
               onSubmitted={handleSubmitted}
+              initialProjectId={submitProjectId}
             />
           );
           case 'admin':      return <AdminPage user={user} />;
