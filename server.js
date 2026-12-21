@@ -79,6 +79,10 @@ const REVIEW_DATA_FIELD = process.env.AIRTABLE_REVIEW_DATA_FIELD || 'Review Data
 const ADMIN_NOTES_FIELD = process.env.AIRTABLE_ADMIN_NOTES_FIELD || 'Admin Notes';
 const USER_NOTES_FIELD = process.env.AIRTABLE_USER_NOTES_FIELD || 'User Notes';
 
+function airtableString(value) {
+  return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
 const COINS_PER_HOUR = 20;
 
 const DEFAULT_SHOP_ITEMS = [
@@ -424,7 +428,7 @@ async function findShopItemRecordByItemId(itemId) {
   const url = new URL(shopItemsTableUrl());
   url.searchParams.set(
     'filterByFormula',
-    `{${SHOP_ITEM_FIELDS.itemId}}="${String(itemId).replace(/"/g, '\\"')}"`,
+    `{${SHOP_ITEM_FIELDS.itemId}}="${airtableString(itemId)}"`,
   );
   url.searchParams.set('maxRecords', '1');
   const r = await fetch(url, { headers: airtableHeaders() });
@@ -452,7 +456,7 @@ async function findShopOrderRecordByOrderId(orderId) {
   const url = new URL(shopOrdersTableUrl());
   url.searchParams.set(
     'filterByFormula',
-    `{${SHOP_ORDER_FIELDS.orderId}}="${String(orderId).replace(/"/g, '\\"')}"`,
+    `{${SHOP_ORDER_FIELDS.orderId}}="${airtableString(orderId)}"`,
   );
   url.searchParams.set('maxRecords', '1');
   const r = await fetch(url, { headers: airtableHeaders() });
@@ -823,7 +827,7 @@ async function persistReviewStatus(recordId, status) {
 
 async function loadUserProjectsByEmail(email) {
   const url = new URL(userTableUrl());
-  url.searchParams.set('filterByFormula', `{Email}="${email.replace(/"/g, '\\"')}"`);
+  url.searchParams.set('filterByFormula', `{Email}="${airtableString(email)}"`);
   url.searchParams.set('maxRecords', '1');
   const r = await fetch(url, { headers: airtableHeaders() });
   const data = await r.json().catch(() => null);
@@ -938,7 +942,7 @@ async function findUserRecordByEmail(email) {
   // Case-insensitive match so we reuse the user's existing record instead of creating a duplicate.
   url.searchParams.set(
     'filterByFormula',
-    `LOWER({Email})="${String(email).toLowerCase().replace(/"/g, '\\"')}"`,
+    `LOWER({Email})="${airtableString(String(email).toLowerCase())}"`,
   );
   url.searchParams.set('maxRecords', '1');
   const r = await fetch(url, { headers: airtableHeaders() });
@@ -1124,7 +1128,7 @@ async function getUserTotalPlaysServerSide(email) {
   if (override !== undefined) return override;
   if (!AIRTABLE_PAT) return 0;
   const url = new URL(airtableUrl());
-  url.searchParams.set('filterByFormula', `{Email}="${email.replace(/"/g, '\\"')}"`);
+  url.searchParams.set('filterByFormula', `{Email}="${airtableString(email)}"`);
   url.searchParams.set('pageSize', '100');
   let gameIds = [],
     offset;
@@ -1455,7 +1459,7 @@ app.post('/api/my-submissions', async (req, res) => {
       return res.status(403).json({ error: "Cannot view another user's submissions" });
 
     const url = new URL(airtableUrl());
-    url.searchParams.set('filterByFormula', `{Email}="${email.replace(/"/g, '\\"')}"`);
+    url.searchParams.set('filterByFormula', `{Email}="${airtableString(email)}"`);
 
     let records = [];
     let offset;
@@ -1749,11 +1753,9 @@ app.post('/api/admin/admins/remove', async (req, res) => {
   if (!email) return res.status(400).json({ error: 'email required' });
   const e = email.trim().toLowerCase();
   if (ADMIN_T2_EMAILS.includes(e) || ADMIN_T1_EMAILS.includes(e)) {
-    return res
-      .status(400)
-      .json({
-        error: 'Cannot remove env-configured admins — edit ADMIN_EMAILS or ADMIN_T1_EMAILS in .env',
-      });
+    return res.status(400).json({
+      error: 'Cannot remove env-configured admins — edit ADMIN_EMAILS or ADMIN_T1_EMAILS in .env',
+    });
   }
   try {
     // Load first so we can build optimistic response
@@ -2124,7 +2126,7 @@ app.post('/api/user/projects/save', async (req, res) => {
     if (AIRTABLE_PAT) {
       try {
         const submUrl = new URL(airtableUrl());
-        submUrl.searchParams.set('filterByFormula', `{Email}="${email.replace(/"/g, '\\"')}"`);
+        submUrl.searchParams.set('filterByFormula', `{Email}="${airtableString(email)}"`);
         submUrl.searchParams.set('fields[]', 'Email');
         submUrl.searchParams.set('pageSize', '100');
         let offset;
@@ -2368,9 +2370,12 @@ app.post('/api/upload', async (req, res) => {
    In production, serve the built frontend from /dist
    ───────────────────────────────────────────────────────────────────────── */
 app.use(express.static(path.join(__dirname, 'dist')));
+const INDEX_HTML = await Bun.file(path.join(__dirname, 'dist', 'index.html'))
+  .text()
+  .catch(() => null);
 app.get('/{*splat}', (req, res, next) => {
-  if (req.path.startsWith('/api')) return next();
-  res.sendFile(path.join(__dirname, 'dist', 'index.html'), (err) => err && next());
+  if (req.path.startsWith('/api') || !INDEX_HTML) return next();
+  res.type('html').send(INDEX_HTML);
 });
 
 app.listen(PORT, () => console.log(`API + static server running at http://localhost:${PORT}`));

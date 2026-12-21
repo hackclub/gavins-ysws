@@ -40,6 +40,10 @@ import {
   adminAllUsers,
 } from './api.js';
 
+function safeUrl(url) {
+  return /^https?:\/\//i.test(url || '') ? url : '';
+}
+
 function projectsStorageKey(email) {
   return email ? `ic_projects_${email}` : 'ic_projects';
 }
@@ -1126,9 +1130,9 @@ function CreateProjectPage({ onCreate, onCancel, htProjects = [] }) {
             placeholder="https://i.imgur.com/..."
             style={{ width: '100%' }}
           />
-          {preview && (
+          {safeUrl(preview) && (
             <img
-              src={preview}
+              src={safeUrl(preview)}
               alt="preview"
               style={{
                 width: '100%',
@@ -6530,7 +6534,8 @@ function SubmitProjectPage({
             const raw = playableUrl.trim();
             if (!raw) return null;
             const srcMatch = raw.match(/src="([^"]+)"/);
-            const src = srcMatch ? srcMatch[1] : raw;
+            const src = safeUrl(srcMatch ? srcMatch[1] : raw);
+            if (!src) return null;
             return (
               <iframe
                 key={src}
