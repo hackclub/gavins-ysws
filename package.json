@@ -4,22 +4,26 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "concurrently -k -n VITE,API -c green,cyan \"vite\" \"node server.js\"",
+    "dev": "concurrently -k -n VITE,API -c green,cyan \"vite\" \"bun --watch server.js\"",
     "vite": "vite",
-    "server": "node server.js",
+    "server": "bun server.js",
     "build": "vite build",
     "preview": "vite preview",
-    "start": "node server.js"
+    "start": "bun server.js",
+    "lint": "oxlint",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check"
   },
   "dependencies": {
-    "dotenv": "^16.4.5",
-    "express": "^4.19.2",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "express": "^5.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@vitejs/plugin-react": "^4.3.1",
-    "concurrently": "^9.0.1",
-    "vite": "^6.3.5"
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
+    "vite": "^8.4.5"
   }
 }

@@ -1,9 +1,8 @@
 node_modules
 dist
 .env
-.env.local
+.env.*
+*.local
 *.log
-.review-decisions.json
-.shop-items.json
-.shop-orders.json
 .DS_Store
+.env.coolify

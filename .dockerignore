@@ -1,9 +1,9 @@
+.git
+.github
+.claude
 node_modules
 dist
-.env
+**/.env*
 *.local
-.review-decisions.json
-.play-counts.json
-.comments.json
-.shop-items.json
-.shop-orders.json
+*.md
+.DS_Store

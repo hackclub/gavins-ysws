@@ -139,8 +139,8 @@ export function saveUserProjects(email, projects, recordId, accessToken) {
 }
 
 // Upload a base64 data-URL image (journal screenshot); returns { url }.
-export function uploadImage(dataUrl) {
-  return postJSON('/api/upload', { dataUrl });
+export function uploadImage(dataUrl, accessToken) {
+  return postJSON('/api/upload', { dataUrl, accessToken });
 }
 
 export async function getPublishedGames() {
